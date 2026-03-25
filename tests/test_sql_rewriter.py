@@ -1,0 +1,60 @@
+"""Tests for the SQL rewriting middleware."""
+
+from provenance_ra import ProvenanceSQLRewriter, SQLRewriteError, simplify_provenance_text
+
+
+def _normalize(sql: str) -> str:
+    return " ".join(sql.split())
+
+
+def test_rewrite_simple_projection_query() -> None:
+    rewritten = ProvenanceSQLRewriter().rewrite("SELECT city FROM users")
+    sql = _normalize(rewritten.sql)
+
+    assert rewritten.output_columns == ("city",)
+    assert "SELECT city, string_agg(DISTINCT users._prov, ' OR ') AS _prov" in sql
+    assert "FROM users" in sql
+    assert "GROUP BY city" in sql
+
+
+def test_rewrite_join_query_uses_and_on_provenance() -> None:
+    query = (
+        "SELECT u.name, d.dept "
+        "FROM users AS u JOIN dept AS d ON u.dept_id = d.id "
+        "WHERE u.active = 1"
+    )
+    rewritten = ProvenanceSQLRewriter().rewrite(query)
+    sql = _normalize(rewritten.sql)
+
+    assert "FROM users AS u JOIN dept AS d ON u.dept_id = d.id" in sql
+    assert "string_agg(DISTINCT ('(' || u._prov || ' AND ' || d._prov || ')'), ' OR ') AS _prov" in sql
+    assert "WHERE u.active = 1" in sql
+    assert "GROUP BY u.name, d.dept" in sql
+
+
+def test_rewrite_union_all_query_groups_by_output_columns() -> None:
+    rewritten = ProvenanceSQLRewriter().rewrite(
+        "SELECT city FROM users UNION ALL SELECT city FROM customers"
+    )
+    sql = _normalize(rewritten.sql)
+
+    assert rewritten.output_columns == ("city",)
+    assert "UNION ALL" in sql
+    assert "GROUP BY union_input.city" in sql
+    assert "string_agg(DISTINCT union_input._prov, ' OR ') AS _prov" in sql
+
+
+def test_select_star_is_rejected() -> None:
+    rewriter = ProvenanceSQLRewriter()
+
+    try:
+        rewriter.rewrite("SELECT * FROM users")
+    except SQLRewriteError as error:
+        assert "SELECT * is not supported" in str(error)
+    else:
+        raise AssertionError("Expected SQLRewriteError for SELECT *")
+
+
+def test_simplify_provenance_text_factors_common_terms() -> None:
+    simplified = simplify_provenance_text("((r1 AND s1) OR (r2 AND s1))")
+    assert simplified in {"(r1 OR r2) AND s1", "s1 AND (r1 OR r2)"}
