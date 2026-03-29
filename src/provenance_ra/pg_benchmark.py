@@ -25,8 +25,9 @@ from typing import Any, Callable
 import psycopg
 from psycopg.rows import dict_row
 
-from .lineage import simplify_result_rows
-from .postgres import PostgresConfig
+from .lineage import analyze_result_rows, simplify_result_rows
+from .postgres import PostgresConfig, discover_instrumented_probability_tables, fetch_event_probabilities
+from .probability import analyze_probability_rows, annotate_rows_with_probability, collect_row_event_variables
 from .sql_rewriter import ProvenanceSQLRewriter
 
 
@@ -170,6 +171,7 @@ def run_pg_benchmark(
     trials: int = 5,
     prepare_data: bool = False,
     row_count: int = 5000,
+    include_probability: bool = False,
 ) -> dict[str, dict[str, float | int]]:
     """Run the PostgreSQL-backed benchmark and return a structured report."""
 
@@ -187,6 +189,11 @@ def run_pg_benchmark(
 
         threshold = max(1, row_count // 12)
         specs = build_default_query_specs(threshold)
+        instrumented_tables = (
+            discover_instrumented_probability_tables(connection)
+            if include_probability
+            else []
+        )
 
         report: dict[str, dict[str, float | int]] = {}
         for spec in specs:
@@ -208,6 +215,7 @@ def run_pg_benchmark(
                     prov_column=rewriter.prov_column,
                 ),
             )
+            lineage_analysis = analyze_result_rows(simplified_rows, prov_column=rewriter.prov_column).to_dict()
 
             if len(plain_rows) != len(simplified_rows):
                 raise ValueError(
@@ -215,7 +223,7 @@ def run_pg_benchmark(
                     f"plain={len(plain_rows)}, provenance={len(simplified_rows)}"
                 )
 
-            report[spec.name] = {
+            metrics: dict[str, float | int] = {
                 "plain_sql_ms": round(plain_sql_ms, 3),
                 "rewrite_ms": round(rewrite_ms, 3),
                 "provenance_sql_ms": round(provenance_sql_ms, 3),
@@ -223,7 +231,66 @@ def run_pg_benchmark(
                 "end_to_end_ms": round(end_to_end_ms, 3),
                 "overhead_x": round(end_to_end_ms / plain_sql_ms, 3) if plain_sql_ms else 0.0,
                 "result_rows": len(simplified_rows),
+                "avg_prov_chars": lineage_analysis["avg_expression_length"],
+                "max_prov_chars": lineage_analysis["max_expression_length"],
+                "avg_event_vars": lineage_analysis["avg_variable_count"],
+                "max_event_vars": lineage_analysis["max_variable_count"],
             }
+            if include_probability:
+                event_names = collect_row_event_variables(simplified_rows, prov_column=rewriter.prov_column)
+                probability_lookup_ms, event_probabilities = _measure_ms(
+                    trials,
+                    lambda: fetch_event_probabilities(
+                        connection,
+                        event_names,
+                        instrumented_tables=instrumented_tables,
+                    ),
+                )
+                probability_eval_ms, probabilistic_rows = _measure_ms(
+                    trials,
+                    lambda: annotate_rows_with_probability(
+                        simplified_rows,
+                        event_probabilities,
+                        prov_column=rewriter.prov_column,
+                    ),
+                )
+
+                def _probabilistic_pipeline() -> list[dict[str, Any]]:
+                    pipeline_rows = simplify_result_rows(
+                        _fetch_all(connection, rewriter.rewrite(spec.user_sql).sql),
+                        prov_column=rewriter.prov_column,
+                    )
+                    pipeline_probabilities = fetch_event_probabilities(
+                        connection,
+                        collect_row_event_variables(pipeline_rows, prov_column=rewriter.prov_column),
+                        instrumented_tables=instrumented_tables,
+                    )
+                    return annotate_rows_with_probability(
+                        pipeline_rows,
+                        pipeline_probabilities,
+                        prov_column=rewriter.prov_column,
+                    )
+
+                probabilistic_end_to_end_ms, end_to_end_probability_rows = _measure_ms(
+                    trials,
+                    _probabilistic_pipeline,
+                )
+                probability_analysis = analyze_probability_rows(end_to_end_probability_rows).to_dict()
+                metrics.update(
+                    {
+                        "probability_lookup_ms": round(probability_lookup_ms, 3),
+                        "probability_eval_ms": round(probability_eval_ms, 3),
+                        "probabilistic_end_to_end_ms": round(probabilistic_end_to_end_ms, 3),
+                        "probabilistic_overhead_x": round(probabilistic_end_to_end_ms / plain_sql_ms, 3)
+                        if plain_sql_ms
+                        else 0.0,
+                        "avg_probability": probability_analysis["avg_probability"],
+                        "min_probability": probability_analysis["min_probability"],
+                        "max_probability": probability_analysis["max_probability"],
+                    }
+                )
+
+            report[spec.name] = metrics
 
         return report
 
@@ -244,27 +311,52 @@ def main() -> None:
         default=5000,
         help="Number of synthetic rows per base relation when --prepare-data is used.",
     )
+    parser.add_argument(
+        "--probabilistic",
+        action="store_true",
+        help="Also evaluate tuple probabilities from the generated lineage formulas.",
+    )
     args = parser.parse_args()
 
     report = run_pg_benchmark(
         trials=args.trials,
         prepare_data=args.prepare_data,
         row_count=args.rows,
+        include_probability=args.probabilistic,
     )
 
     print("PostgreSQL benchmark report (average milliseconds)")
-    print(f"prepare_data={args.prepare_data}, rows={args.rows}, trials={args.trials}")
+    print(
+        f"prepare_data={args.prepare_data}, rows={args.rows}, "
+        f"trials={args.trials}, probabilistic={args.probabilistic}"
+    )
     for query_name, metrics in report.items():
-        print(
-            f"- {query_name}: "
-            f"plain={metrics['plain_sql_ms']} ms, "
-            f"rewrite={metrics['rewrite_ms']} ms, "
-            f"prov_sql={metrics['provenance_sql_ms']} ms, "
-            f"simplify={metrics['simplify_ms']} ms, "
-            f"end_to_end={metrics['end_to_end_ms']} ms, "
-            f"overhead={metrics['overhead_x']}x, "
-            f"rows={metrics['result_rows']}"
-        )
+        parts = [
+            f"plain={metrics['plain_sql_ms']} ms",
+            f"rewrite={metrics['rewrite_ms']} ms",
+            f"prov_sql={metrics['provenance_sql_ms']} ms",
+            f"simplify={metrics['simplify_ms']} ms",
+            f"end_to_end={metrics['end_to_end_ms']} ms",
+            f"overhead={metrics['overhead_x']}x",
+            f"rows={metrics['result_rows']}",
+            f"avg_chars={metrics['avg_prov_chars']}",
+            f"max_chars={metrics['max_prov_chars']}",
+            f"avg_vars={metrics['avg_event_vars']}",
+            f"max_vars={metrics['max_event_vars']}",
+        ]
+        if args.probabilistic:
+            parts.extend(
+                [
+                    f"prob_lookup={metrics['probability_lookup_ms']} ms",
+                    f"prob_eval={metrics['probability_eval_ms']} ms",
+                    f"prob_end_to_end={metrics['probabilistic_end_to_end_ms']} ms",
+                    f"prob_overhead={metrics['probabilistic_overhead_x']}x",
+                    f"avg_prob={metrics['avg_probability']}",
+                    f"min_prob={metrics['min_probability']}",
+                    f"max_prob={metrics['max_probability']}",
+                ]
+            )
+        print(f"- {query_name}: " + ", ".join(parts))
 
 
 if __name__ == "__main__":

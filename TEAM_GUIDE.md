@@ -6,26 +6,26 @@ This file gives your 4-person group a realistic division of work for a 3-week de
 
 ### Person 1: SQL rewrite lead
 
-- own [`src/provenance_ra/sql_rewriter.py`](/Users/jjtiong/Desktop/cs4221 gp/src/provenance_ra/sql_rewriter.py)
-- own [`src/provenance_ra/middleware.py`](/Users/jjtiong/Desktop/cs4221 gp/src/provenance_ra/middleware.py)
+- own [`src/provenance_ra/sql_rewriter.py`](src/provenance_ra/sql_rewriter.py)
+- own [`src/provenance_ra/middleware.py`](src/provenance_ra/middleware.py)
 - document the rewrite rules in the paper
 
 ### Person 2: provenance and simplification lead
 
-- own [`src/provenance_ra/lineage.py`](/Users/jjtiong/Desktop/cs4221 gp/src/provenance_ra/lineage.py)
-- own [`src/provenance_ra/provenance.py`](/Users/jjtiong/Desktop/cs4221 gp/src/provenance_ra/provenance.py)
-- own [`tests/test_sql_rewriter.py`](/Users/jjtiong/Desktop/cs4221 gp/tests/test_sql_rewriter.py)
+- own [`src/provenance_ra/lineage.py`](src/provenance_ra/lineage.py)
+- own [`src/provenance_ra/provenance.py`](src/provenance_ra/provenance.py)
+- own [`tests/test_sql_rewriter.py`](tests/test_sql_rewriter.py)
 
 ### Person 3: PostgreSQL lead
 
-- own [`src/provenance_ra/postgres.py`](/Users/jjtiong/Desktop/cs4221 gp/src/provenance_ra/postgres.py)
-- own files in [`sql/`](/Users/jjtiong/Desktop/cs4221 gp/sql)
+- own [`src/provenance_ra/postgres.py`](src/provenance_ra/postgres.py)
+- own files in [`sql/`](sql)
 - run PostgreSQL baselines and collect timings
 
 ### Person 4: integration and paper lead
 
-- own [`README.md`](/Users/jjtiong/Desktop/cs4221 gp/README.md)
-- own [`paper/paper_outline.md`](/Users/jjtiong/Desktop/cs4221 gp/paper/paper_outline.md)
+- own [`README.md`](README.md)
+- own [`paper/paper_outline.md`](paper/paper_outline.md)
 - assemble experiment tables, charts, and final text
 
 ## 3-week milestone plan

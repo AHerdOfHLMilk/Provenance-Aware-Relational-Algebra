@@ -12,9 +12,30 @@ from .algebra import (
     table,
 )
 from .evaluator import Evaluator
-from .lineage import simplify_provenance_text, simplify_result_rows
-from .middleware import ProvenanceMiddleware, ProvenanceQueryResult
-from .postgres import PostgresConfig, PostgresExecutor
+from .lineage import (
+    ProvenanceAnalysis,
+    analyze_result_rows,
+    extract_provenance_variables,
+    parse_provenance_expression,
+    simplify_provenance_text,
+    simplify_result_rows,
+)
+from .middleware import ProbabilisticQueryResult, ProvenanceMiddleware, ProvenanceQueryResult
+from .postgres import (
+    PostgresConfig,
+    PostgresExecutor,
+    discover_instrumented_probability_tables,
+    fetch_event_probabilities,
+)
+from .probability import (
+    ProbabilityAnalysis,
+    ProbabilityEvaluationError,
+    analyze_probability_rows,
+    annotate_rows_with_probability,
+    collect_row_event_variables,
+    evaluate_probability_text,
+    provenance_text_to_formula,
+)
 from .provenance import PositiveBooleanFormula, fresh_event_annotations
 from .relation import Relation
 from .semiring import NaturalSemiring, PositiveBooleanSemiring
@@ -24,11 +45,15 @@ __all__ = [
     "Evaluator",
     "Join",
     "NaturalSemiring",
-    "PositiveBooleanFormula",
-    "PositiveBooleanSemiring",
-    "Projection",
     "PostgresConfig",
     "PostgresExecutor",
+    "PositiveBooleanFormula",
+    "PositiveBooleanSemiring",
+    "ProbabilisticQueryResult",
+    "ProbabilityAnalysis",
+    "ProbabilityEvaluationError",
+    "Projection",
+    "ProvenanceAnalysis",
     "ProvenanceMiddleware",
     "ProvenanceQueryResult",
     "ProvenanceSQLRewriter",
@@ -39,9 +64,19 @@ __all__ = [
     "SQLRewriteError",
     "Selection",
     "UnionAll",
+    "analyze_probability_rows",
+    "analyze_result_rows",
+    "annotate_rows_with_probability",
+    "collect_row_event_variables",
+    "discover_instrumented_probability_tables",
     "equals",
+    "evaluate_probability_text",
+    "extract_provenance_variables",
+    "fetch_event_probabilities",
     "fresh_event_annotations",
     "greater_than_or_equal",
+    "parse_provenance_expression",
+    "provenance_text_to_formula",
     "simplify_provenance_text",
     "simplify_result_rows",
     "table",

@@ -6,3 +6,6 @@ requires-python = ">=3.9"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+  "postgres_integration: requires a live PostgreSQL instance configured through PG* environment variables",
+]

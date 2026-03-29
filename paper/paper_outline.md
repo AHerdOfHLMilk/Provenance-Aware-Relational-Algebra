@@ -47,6 +47,10 @@ Look for work on:
 - define rewrite rules for selection, projection, join, and `UNION ALL`
 - explain the parser, rewriter, executor, and simplification pipeline
 - explain the supported SQL subset and rejected cases
+- add a short validation methodology subsection:
+  - layered correctness validation
+  - live PostgreSQL integration validation
+  - benchmark procedure and trial configuration
 
 ## 7. Performance Evaluation
 
@@ -55,6 +59,9 @@ Look for work on:
 - dataset generation
 - query workload
 - metrics: runtime, result size, provenance expression size
+- report both provenance-only and probabilistic modes
+- separate rewrite, SQL execution, simplification, and probability-evaluation costs
+- discuss threats to validity such as exact inference cost and synthetic workloads
 - compare:
   - plain PostgreSQL SQL
   - provenance-rewritten SQL

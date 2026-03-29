@@ -94,7 +94,7 @@ class ProvenanceSQLRewriter:
             "limit": expression.args.get("limit"),
             "offset": expression.args.get("offset"),
             "qualify": expression.args.get("qualify"),
-            "with": expression.args.get("with"),
+            "with": expression.args.get("with_"),
         }
         used_unsupported = [name for name, value in unsupported.items() if value is not None]
         if used_unsupported:
@@ -119,10 +119,10 @@ class ProvenanceSQLRewriter:
         output_columns: list[str] = []
 
         for item in expression.expressions:
-            if isinstance(item, exp.Star) or list(item.find_all(exp.Star)):
-                raise SQLRewriteError("SELECT * is not supported. Project columns explicitly.")
             if list(item.find_all(exp.AggFunc)):
                 raise SQLRewriteError("User-supplied aggregate functions are outside the project scope.")
+            if isinstance(item, exp.Star) or list(item.find_all(exp.Star)):
+                raise SQLRewriteError("SELECT * is not supported. Project columns explicitly.")
 
             output_name = item.output_name
             if not output_name:

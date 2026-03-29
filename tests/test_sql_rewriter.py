@@ -58,3 +58,45 @@ def test_select_star_is_rejected() -> None:
 def test_simplify_provenance_text_factors_common_terms() -> None:
     simplified = simplify_provenance_text("((r1 AND s1) OR (r2 AND s1))")
     assert simplified in {"(r1 OR r2) AND s1", "s1 AND (r1 OR r2)"}
+
+
+def test_aliased_scalar_expression_is_supported() -> None:
+    rewritten = ProvenanceSQLRewriter().rewrite("SELECT a * 2 AS doubled FROM ra_r")
+    sql = _normalize(rewritten.sql)
+
+    assert rewritten.output_columns == ("doubled",)
+    assert "SELECT a * 2 AS doubled" in sql
+    assert "GROUP BY a * 2" in sql
+
+
+def test_unaliased_scalar_expression_is_rejected() -> None:
+    rewriter = ProvenanceSQLRewriter()
+
+    try:
+        rewriter.rewrite("SELECT a * 2 FROM ra_r")
+    except SQLRewriteError as error:
+        assert "needs an alias" in str(error)
+    else:
+        raise AssertionError("Expected SQLRewriteError for unaliased scalar projection")
+
+
+def test_with_clause_is_rejected() -> None:
+    rewriter = ProvenanceSQLRewriter()
+
+    try:
+        rewriter.rewrite("WITH x AS (SELECT a FROM ra_r) SELECT a FROM x")
+    except SQLRewriteError as error:
+        assert "Unsupported SELECT features" in str(error)
+    else:
+        raise AssertionError("Expected SQLRewriteError for WITH clause")
+
+
+def test_user_aggregate_is_rejected() -> None:
+    rewriter = ProvenanceSQLRewriter()
+
+    try:
+        rewriter.rewrite("SELECT COUNT(*) AS c FROM ra_r")
+    except SQLRewriteError as error:
+        assert "aggregate functions are outside the project scope" in str(error)
+    else:
+        raise AssertionError("Expected SQLRewriteError for COUNT(*)")
