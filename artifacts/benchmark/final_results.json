@@ -1,0 +1,52 @@
+{
+  "config": {
+    "label": "final_submission",
+    "prepare_data": true,
+    "probabilistic": false,
+    "row_count": 5000,
+    "schema": "public",
+    "trials": 5
+  },
+  "generated_at_utc": "2026-03-30T08:24:51+00:00",
+  "report": {
+    "join_projection": {
+      "avg_event_vars": 11.0,
+      "avg_prov_chars": 181.572,
+      "end_to_end_ms": 8380.904,
+      "max_event_vars": 11,
+      "max_prov_chars": 185,
+      "overhead_x": 267.275,
+      "plain_sql_ms": 31.357,
+      "provenance_sql_ms": 102.151,
+      "result_rows": 10000,
+      "rewrite_ms": 0.343,
+      "simplify_ms": 8358.54
+    },
+    "selection_projection": {
+      "avg_event_vars": 10.0,
+      "avg_prov_chars": 84.0,
+      "end_to_end_ms": 37.151,
+      "max_event_vars": 10,
+      "max_prov_chars": 84,
+      "overhead_x": 84.152,
+      "plain_sql_ms": 0.441,
+      "provenance_sql_ms": 0.852,
+      "result_rows": 84,
+      "rewrite_ms": 2.445,
+      "simplify_ms": 37.53
+    },
+    "union_pipeline": {
+      "avg_event_vars": 10.0,
+      "avg_prov_chars": 83.817,
+      "end_to_end_ms": 280.805,
+      "max_event_vars": 10,
+      "max_prov_chars": 85,
+      "overhead_x": 43.541,
+      "plain_sql_ms": 6.449,
+      "provenance_sql_ms": 7.252,
+      "result_rows": 584,
+      "rewrite_ms": 0.754,
+      "simplify_ms": 260.35
+    }
+  }
+}

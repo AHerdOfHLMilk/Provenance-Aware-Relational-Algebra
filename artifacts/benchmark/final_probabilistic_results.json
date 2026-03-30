@@ -1,0 +1,73 @@
+{
+  "config": {
+    "label": "final_submission",
+    "prepare_data": true,
+    "probabilistic": true,
+    "row_count": 5000,
+    "schema": "public",
+    "trials": 5
+  },
+  "generated_at_utc": "2026-03-30T08:40:17+00:00",
+  "report": {
+    "join_projection": {
+      "avg_event_vars": 11.0,
+      "avg_probability": 0.493343,
+      "avg_prov_chars": 181.572,
+      "end_to_end_ms": 9170.93,
+      "max_event_vars": 11,
+      "max_probability": 0.889995,
+      "max_prov_chars": 185,
+      "min_probability": 0.099879,
+      "overhead_x": 296.756,
+      "plain_sql_ms": 30.904,
+      "probabilistic_end_to_end_ms": 78895.435,
+      "probabilistic_overhead_x": 2552.925,
+      "probability_eval_ms": 67977.812,
+      "probability_lookup_ms": 101.484,
+      "provenance_sql_ms": 101.984,
+      "result_rows": 10000,
+      "rewrite_ms": 0.321,
+      "simplify_ms": 8603.45
+    },
+    "selection_projection": {
+      "avg_event_vars": 10.0,
+      "avg_probability": 0.999727,
+      "avg_prov_chars": 84.0,
+      "end_to_end_ms": 38.982,
+      "max_event_vars": 10,
+      "max_probability": 0.999994,
+      "max_prov_chars": 84,
+      "min_probability": 0.998785,
+      "overhead_x": 113.966,
+      "plain_sql_ms": 0.342,
+      "probabilistic_end_to_end_ms": 190.06,
+      "probabilistic_overhead_x": 555.65,
+      "probability_eval_ms": 150.481,
+      "probability_lookup_ms": 10.903,
+      "provenance_sql_ms": 0.833,
+      "result_rows": 84,
+      "rewrite_ms": 0.884,
+      "simplify_ms": 39.167
+    },
+    "union_pipeline": {
+      "avg_event_vars": 10.0,
+      "avg_probability": 0.999345,
+      "avg_prov_chars": 83.817,
+      "end_to_end_ms": 354.895,
+      "max_event_vars": 10,
+      "max_probability": 0.999994,
+      "max_prov_chars": 85,
+      "min_probability": 0.996281,
+      "overhead_x": 36.369,
+      "plain_sql_ms": 9.758,
+      "probabilistic_end_to_end_ms": 1488.578,
+      "probabilistic_overhead_x": 152.549,
+      "probability_eval_ms": 1157.121,
+      "probability_lookup_ms": 59.104,
+      "provenance_sql_ms": 12.451,
+      "result_rows": 584,
+      "rewrite_ms": 1.562,
+      "simplify_ms": 308.968
+    }
+  }
+}

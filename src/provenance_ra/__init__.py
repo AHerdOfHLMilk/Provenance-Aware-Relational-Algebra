@@ -21,6 +21,7 @@ from .lineage import (
     simplify_result_rows,
 )
 from .middleware import ProbabilisticQueryResult, ProvenanceMiddleware, ProvenanceQueryResult
+from .pg_benchmark import BenchmarkRunConfig, build_benchmark_artifact, format_benchmark_markdown
 from .postgres import (
     PostgresConfig,
     PostgresExecutor,
@@ -67,12 +68,15 @@ __all__ = [
     "analyze_probability_rows",
     "analyze_result_rows",
     "annotate_rows_with_probability",
+    "BenchmarkRunConfig",
+    "build_benchmark_artifact",
     "collect_row_event_variables",
     "discover_instrumented_probability_tables",
     "equals",
     "evaluate_probability_text",
     "extract_provenance_variables",
     "fetch_event_probabilities",
+    "format_benchmark_markdown",
     "fresh_event_annotations",
     "greater_than_or_equal",
     "parse_provenance_expression",

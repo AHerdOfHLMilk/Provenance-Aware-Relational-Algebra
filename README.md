@@ -424,7 +424,13 @@ From the project root:
 ### 1. Run the tests
 
 ```bash
-pytest
+python -m pytest -q
+```
+
+To include the live PostgreSQL integration tests:
+
+```bash
+RUN_POSTGRES_INTEGRATION=1 python -m pytest -q
 ```
 
 ### 2. See rewrite-only behavior
@@ -474,6 +480,51 @@ This prints:
 - output rows with `_prob`
 - lineage and probability summary statistics
 
+### 5. Run the final presentation demo
+
+```bash
+PYTHONPATH=src python3 examples/final_demo.py
+```
+
+This prints three deterministic scenarios using the sample PostgreSQL dataset:
+
+- projection with grouped provenance
+- join with `AND`-composed provenance
+- probabilistic output with `_prob`
+
+### 6. Generate final benchmark artifacts
+
+```bash
+PYTHONPATH=src python3 -m provenance_ra.pg_benchmark \
+  --prepare-data \
+  --rows 5000 \
+  --trials 5 \
+  --output-json artifacts/benchmark/final_results.json \
+  --output-markdown artifacts/benchmark/final_results.md
+```
+
+To include tuple probabilities in the benchmark:
+
+```bash
+PYTHONPATH=src python3 -m provenance_ra.pg_benchmark \
+  --prepare-data \
+  --rows 5000 \
+  --trials 5 \
+  --probabilistic \
+  --output-json artifacts/benchmark/final_probabilistic_results.json \
+  --output-markdown artifacts/benchmark/final_probabilistic_results.md
+```
+
+The benchmark output records:
+
+- grouped plain SQL baseline time
+- rewrite time
+- rewritten provenance SQL time
+- lineage simplification time
+- full end-to-end middleware time
+- provenance complexity metrics
+- probability lookup/evaluation metrics when `--probabilistic` is enabled
+
 ## 11. Understanding One Query End To End
 
 Take this query:
@@ -500,7 +551,28 @@ The middleware processes it like this:
 6. PostgreSQL executes the rewritten SQL.
 7. Python optionally simplifies the resulting `_prov` formulas using `sympy`.
 
-## 12. How To Read The Codebase
+## 12. Submission Notes
+
+The PostgreSQL middleware is the main deliverable for the assignment.
+
+The in-memory relational algebra evaluator remains in the repository as:
+
+- reference material for semiring semantics
+- a correctness aid for small examples
+- supporting material for the write-up
+
+For final submission, keep the scope locked to the supported SQL subset described above. Do not claim support for:
+
+- `SELECT *`
+- `DISTINCT`
+- user-defined aggregates
+- outer joins
+- `WITH` / CTEs
+- `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `OFFSET`
+
+See [`paper/final_report.md`](paper/final_report.md) for a submission-ready report draft and [`artifacts/README.md`](artifacts/README.md) for the benchmark artifact workflow.
+
+## 13. How To Read The Codebase
 
 Read in this order:
 

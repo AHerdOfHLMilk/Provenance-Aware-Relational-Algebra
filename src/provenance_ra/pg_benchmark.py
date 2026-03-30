@@ -19,7 +19,10 @@ from __future__ import annotations
 import argparse
 import statistics
 import time
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable
 
 import psycopg
@@ -38,6 +41,21 @@ class QueryBenchmarkSpec:
     name: str
     user_sql: str
     plain_sql: str
+
+
+@dataclass(frozen=True)
+class BenchmarkRunConfig:
+    """Configuration metadata recorded alongside a benchmark report."""
+
+    trials: int
+    prepare_data: bool
+    row_count: int
+    probabilistic: bool
+    schema: str = "public"
+    label: str = "final_submission"
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 def build_default_query_specs(threshold: int) -> list[QueryBenchmarkSpec]:
@@ -295,6 +313,116 @@ def run_pg_benchmark(
         return report
 
 
+def build_benchmark_artifact(
+    report: dict[str, dict[str, float | int]],
+    *,
+    config: BenchmarkRunConfig,
+) -> dict[str, Any]:
+    """Wrap a benchmark report with metadata suitable for JSON/Markdown export."""
+
+    return {
+        "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "config": config.to_dict(),
+        "report": report,
+    }
+
+
+def format_benchmark_markdown(
+    artifact: dict[str, Any],
+    *,
+    title: str = "Benchmark Results",
+) -> str:
+    """Render a benchmark artifact as Markdown for paper/slides reuse."""
+
+    config = artifact["config"]
+    report = artifact["report"]
+
+    lines = [f"# {title}", ""]
+    lines.append("## Run Configuration")
+    lines.append("")
+    lines.append(f"- Generated at (UTC): `{artifact['generated_at_utc']}`")
+    lines.append(f"- Label: `{config['label']}`")
+    lines.append(f"- Trials: `{config['trials']}`")
+    lines.append(f"- Prepare data: `{config['prepare_data']}`")
+    lines.append(f"- Rows per base relation: `{config['row_count']}`")
+    lines.append(f"- Probabilistic mode: `{config['probabilistic']}`")
+    lines.append(f"- Schema: `{config['schema']}`")
+    lines.append("")
+
+    headers = [
+        "workload",
+        "plain_sql_ms",
+        "rewrite_ms",
+        "provenance_sql_ms",
+        "simplify_ms",
+        "end_to_end_ms",
+        "overhead_x",
+        "result_rows",
+        "avg_prov_chars",
+        "max_prov_chars",
+        "avg_event_vars",
+        "max_event_vars",
+    ]
+    if config["probabilistic"]:
+        headers.extend(
+            [
+                "probability_lookup_ms",
+                "probability_eval_ms",
+                "probabilistic_end_to_end_ms",
+                "probabilistic_overhead_x",
+                "avg_probability",
+                "min_probability",
+                "max_probability",
+            ]
+        )
+
+    lines.append("## Metrics")
+    lines.append("")
+    lines.append("| " + " | ".join(headers) + " |")
+    lines.append("| " + " | ".join("---" for _ in headers) + " |")
+    for workload, metrics in report.items():
+        row = [workload] + [str(metrics[header]) for header in headers[1:]]
+        lines.append("| " + " | ".join(row) + " |")
+    lines.append("")
+
+    lines.append("## Notes")
+    lines.append("")
+    lines.append("- `plain_sql_ms` uses grouped plain SQL baselines with comparable output granularity.")
+    lines.append("- `end_to_end_ms` measures rewrite, PostgreSQL execution, and lineage simplification together.")
+    if config["probabilistic"]:
+        lines.append("- `probabilistic_end_to_end_ms` additionally includes event lookup and exact probability evaluation.")
+    lines.append("- Provenance size metrics summarize the returned `_prov` expressions after simplification.")
+
+    return "\n".join(lines)
+
+
+def write_benchmark_artifacts(
+    report: dict[str, dict[str, float | int]],
+    *,
+    config: BenchmarkRunConfig,
+    json_path: str | None = None,
+    markdown_path: str | None = None,
+) -> dict[str, Any]:
+    """Persist benchmark outputs in reusable artifact formats."""
+
+    artifact = build_benchmark_artifact(report, config=config)
+
+    if json_path is not None:
+        destination = Path(json_path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(json.dumps(artifact, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    if markdown_path is not None:
+        destination = Path(markdown_path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(
+            format_benchmark_markdown(artifact, title="Benchmark Results"),
+            encoding="utf-8",
+        )
+
+    return artifact
+
+
 def main() -> None:
     """CLI entry point used by `python -m provenance_ra.pg_benchmark`."""
 
@@ -316,13 +444,39 @@ def main() -> None:
         action="store_true",
         help="Also evaluate tuple probabilities from the generated lineage formulas.",
     )
+    parser.add_argument(
+        "--label",
+        default="final_submission",
+        help="Short label recorded in generated benchmark artifacts.",
+    )
+    parser.add_argument(
+        "--output-json",
+        help="Optional path for writing the benchmark report as JSON.",
+    )
+    parser.add_argument(
+        "--output-markdown",
+        help="Optional path for writing the benchmark report as Markdown.",
+    )
     args = parser.parse_args()
 
+    config = BenchmarkRunConfig(
+        trials=args.trials,
+        prepare_data=args.prepare_data,
+        row_count=args.rows,
+        probabilistic=args.probabilistic,
+        label=args.label,
+    )
     report = run_pg_benchmark(
         trials=args.trials,
         prepare_data=args.prepare_data,
         row_count=args.rows,
         include_probability=args.probabilistic,
+    )
+    artifact = write_benchmark_artifacts(
+        report,
+        config=config,
+        json_path=args.output_json,
+        markdown_path=args.output_markdown,
     )
 
     print("PostgreSQL benchmark report (average milliseconds)")
@@ -357,6 +511,15 @@ def main() -> None:
                 ]
             )
         print(f"- {query_name}: " + ", ".join(parts))
+
+    if args.output_json:
+        print(f"Wrote JSON artifact to {Path(args.output_json)}")
+    if args.output_markdown:
+        print(f"Wrote Markdown artifact to {Path(args.output_markdown)}")
+    if not args.output_json and not args.output_markdown:
+        print("No artifact files requested; report only printed to stdout.")
+    else:
+        print(f"Artifact timestamp: {artifact['generated_at_utc']}")
 
 
 if __name__ == "__main__":
