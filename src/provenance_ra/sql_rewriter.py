@@ -49,7 +49,7 @@ class ProvenanceSQLRewriter:
             raise SQLRewriteError("Only UNION ALL is supported. Use UNION ALL, not UNION DISTINCT.")
 
         left = self._rewrite_expression(expression.left)
-        right = self._rewrite_expression(expression.expression)
+        right = self._rewrite_expression(expression.right)
 
         if len(left.output_columns) != len(right.output_columns):
             raise SQLRewriteError("Both UNION ALL branches must project the same number of columns.")

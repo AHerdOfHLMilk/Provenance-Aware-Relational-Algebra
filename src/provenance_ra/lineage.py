@@ -95,8 +95,11 @@ def simplify_provenance_text(expression: str) -> str:
     if not stripped:
         return stripped
 
-    simplified = simplify_logic(parse_provenance_expression(stripped))
-    return _format_sympy_boolean(simplified)
+    try:
+        simplified = simplify_logic(parse_provenance_expression(stripped))
+        return _format_sympy_boolean(simplified)
+    except Exception:
+        return stripped
 
 
 def simplify_result_rows(rows: list[dict[str, Any]], prov_column: str = "_prov") -> list[dict[str, Any]]:
