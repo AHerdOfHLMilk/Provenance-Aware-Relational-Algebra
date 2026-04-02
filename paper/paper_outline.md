@@ -13,7 +13,7 @@ Suggested direction:
 Cover these points in 5 to 7 sentences:
 
 - the problem: provenance-aware evaluation for SQL queries
-- the chosen scope: selection, projection, equijoin, and bag union
+- the chosen scope: selection, projection, equijoin, cross product, bag union, and deduplication
 - the key technique: Boolean provenance carried through SQL rewriting
 - the implementation split: Python middleware with PostgreSQL backend
 - the main result: correct lineage generation and measured overhead
@@ -44,7 +44,7 @@ Look for work on:
 ## 6. Methodology
 
 - define table instrumentation with `_prov`
-- define rewrite rules for selection, projection, join, and `UNION ALL`
+- define rewrite rules for selection, projection, join, cross product (`CROSS JOIN`), `UNION ALL`, and deduplication (`SELECT DISTINCT`)
 - explain the parser, rewriter, executor, and simplification pipeline
 - explain the supported SQL subset and rejected cases
 - add a short validation methodology subsection:
@@ -69,9 +69,10 @@ Look for work on:
 
 ## 8. Conclusion
 
-- restate what was built
+- restate what was built: a middleware covering selection, projection, equijoin, cross product, bag union, and deduplication under Boolean provenance
 - summarize correctness and performance tradeoffs
-- mention future work such as more SQL features or custom provenance operators
+- note the theoretical significance of deduplication (semiring one collapses all annotation structure, distinguishing set from bag semantics)
+- mention future work such as outer joins, aggregation, or custom PostgreSQL provenance types
 
 ## 9. References
 
