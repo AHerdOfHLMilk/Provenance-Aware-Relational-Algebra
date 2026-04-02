@@ -66,9 +66,33 @@ class UnionAll:
     right: "Expression"
 
 
+@dataclass(frozen=True)
+class CrossProduct:
+    """Cross product operator (Cartesian product of two relations).
+
+    Every row from the left input is paired with every row from the right input.
+    Annotations are multiplied: mul(ann(t1), ann(t2)).
+    """
+
+    left: "Expression"
+    right: "Expression"
+
+
+@dataclass(frozen=True)
+class Deduplication:
+    """Deduplication operator (δ): maps every non-zero annotation to semiring one.
+
+    This is the relational DISTINCT operation lifted to semiring semantics.
+    Under bag semantics it collapses multiplicities to 1.
+    Under Boolean provenance it collapses any positive formula to true (one).
+    """
+
+    child: "Expression"
+
+
 # Keep the alias compatible with Python 3.9, which does not support `A | B`
 # unions outside postponed annotations.
-Expression = Union[RelationRef, Selection, Projection, Join, UnionAll]
+Expression = Union[RelationRef, Selection, Projection, Join, UnionAll, CrossProduct, Deduplication]
 
 
 def table(name: str) -> RelationRef:

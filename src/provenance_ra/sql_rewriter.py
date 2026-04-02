@@ -70,11 +70,17 @@ class ProvenanceSQLRewriter:
         return RewrittenQuery(sql=sql, output_columns=left.output_columns)
 
     def _rewrite_select(self, expression: exp.Select) -> RewrittenQuery:
+        is_distinct = expression.args.get("distinct") is not None
         self._validate_select(expression)
 
         projection_items, group_by_items, output_columns = self._extract_projection_items(expression)
         from_sql, provenance_sources = self._render_from_and_joins(expression)
-        provenance_sql = self._aggregate_or_sql(self._build_and_expression(provenance_sources))
+
+        if is_distinct:
+            # Deduplication: every output tuple gets annotation one (= true).
+            provenance_sql = f"'true' AS {self._identifier_sql(self.prov_column)}"
+        else:
+            provenance_sql = self._aggregate_or_sql(self._build_and_expression(provenance_sources))
 
         sql_parts = [f"SELECT {', '.join(projection_items)}, {provenance_sql}", from_sql]
 
@@ -87,7 +93,6 @@ class ProvenanceSQLRewriter:
 
     def _validate_select(self, expression: exp.Select) -> None:
         unsupported = {
-            "distinct": expression.args.get("distinct"),
             "group": expression.args.get("group"),
             "having": expression.args.get("having"),
             "order": expression.args.get("order"),
@@ -100,15 +105,15 @@ class ProvenanceSQLRewriter:
         if used_unsupported:
             raise SQLRewriteError(
                 f"Unsupported SELECT features: {', '.join(used_unsupported)}. "
-                "Keep queries within selection, projection, join, and UNION ALL."
+                "Keep queries within selection, projection, join, CROSS JOIN, and UNION ALL."
             )
 
         if expression.args.get("from_") is None:
             raise SQLRewriteError("Every supported SELECT must include a FROM clause.")
 
         for join in expression.args.get("joins") or []:
-            if join.args.get("side") is not None or join.args.get("kind") not in (None, "INNER"):
-                raise SQLRewriteError("Only inner joins are supported.")
+            if join.args.get("side") is not None or join.args.get("kind") not in (None, "INNER", "CROSS"):
+                raise SQLRewriteError("Only INNER JOIN ... ON ... and CROSS JOIN are supported.")
 
     def _extract_projection_items(
         self,
@@ -150,12 +155,19 @@ class ProvenanceSQLRewriter:
         provenance_sources = [source_prov]
 
         for join in expression.args.get("joins") or []:
-            if join.args.get("on") is None:
-                raise SQLRewriteError("Only JOIN ... ON ... is supported.")
-
             join_sql, join_prov = self._render_source(join.this)
-            on_sql = join.args["on"].sql(dialect=self.dialect)
-            sql_fragments.append(f"JOIN {join_sql} ON {on_sql}")
+
+            if join.args.get("on") is not None:
+                on_sql = join.args["on"].sql(dialect=self.dialect)
+                sql_fragments.append(f"JOIN {join_sql} ON {on_sql}")
+            elif join.args.get("kind") == "CROSS":
+                sql_fragments.append(f"CROSS JOIN {join_sql}")
+            else:
+                raise SQLRewriteError(
+                    "Only JOIN ... ON ... and CROSS JOIN are supported. "
+                    "Provide an ON condition or use CROSS JOIN explicitly."
+                )
+
             provenance_sources.append(join_prov)
 
         return " ".join(sql_fragments), provenance_sources

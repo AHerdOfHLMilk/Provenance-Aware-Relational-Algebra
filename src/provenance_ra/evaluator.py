@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from .algebra import Expression, Join, Projection, RelationRef, Selection, UnionAll
+from .algebra import CrossProduct, Deduplication, Expression, Join, Projection, RelationRef, Selection, UnionAll
 from .relation import Relation
 from .semiring import Semiring
 
@@ -42,6 +42,12 @@ class Evaluator:
 
         if isinstance(expression, UnionAll):
             return self._evaluate_union_all(expression)
+
+        if isinstance(expression, CrossProduct):
+            return self._evaluate_cross_product(expression)
+
+        if isinstance(expression, Deduplication):
+            return self._evaluate_deduplication(expression)
 
         raise TypeError(f"Unsupported expression type: {type(expression)!r}")
 
@@ -125,4 +131,29 @@ class Evaluator:
             result.add_row(tuple_row, annotation, self.semiring)
         for tuple_row, _named_row, annotation in right_relation.iter_annotated_rows():
             result.add_row(tuple_row, annotation, self.semiring)
+        return result
+
+    def _evaluate_cross_product(self, cross_product: CrossProduct) -> Relation:
+        left_relation = self.evaluate(cross_product.left)
+        right_relation = self.evaluate(cross_product.right)
+
+        result_schema = left_relation.schema + right_relation.schema
+        result = Relation(schema=result_schema, name="cross_product_result")
+
+        for left_tuple, _left_named_row, left_annotation in left_relation.iter_annotated_rows():
+            for right_tuple, _right_named_row, right_annotation in right_relation.iter_annotated_rows():
+                combined_annotation = self.semiring.mul(left_annotation, right_annotation)
+                result.add_row(left_tuple + right_tuple, combined_annotation, self.semiring)
+
+        return result
+
+    def _evaluate_deduplication(self, deduplication: Deduplication) -> Relation:
+        source = self.evaluate(deduplication.child)
+        result = Relation(schema=source.schema, name=f"deduplication({source.name or 'anon'})")
+
+        # Each distinct tuple in source.annotations is non-zero (add_row prunes zeros).
+        # We add semiring.one once per distinct tuple, collapsing any annotation to identity.
+        for tuple_row in source.annotations:
+            result.add_row(tuple_row, self.semiring.one, self.semiring)
+
         return result

@@ -100,3 +100,40 @@ def test_user_aggregate_is_rejected() -> None:
         assert "aggregate functions are outside the project scope" in str(error)
     else:
         raise AssertionError("Expected SQLRewriteError for COUNT(*)")
+
+
+# ---------------------------------------------------------------------------
+# Cross product (CROSS JOIN) and deduplication (SELECT DISTINCT) rewrite tests
+# ---------------------------------------------------------------------------
+
+
+def test_rewrite_cross_join_uses_and_on_provenance() -> None:
+    rewritten = ProvenanceSQLRewriter().rewrite(
+        "SELECT r.a, s.b FROM ra_r AS r CROSS JOIN ra_s AS s"
+    )
+    sql = _normalize(rewritten.sql)
+
+    assert rewritten.output_columns == ("a", "b")
+    assert "CROSS JOIN ra_s AS s" in sql
+    assert "r._prov" in sql
+    assert "s._prov" in sql
+    assert "AND" in sql
+    assert "GROUP BY r.a, s.b" in sql
+
+
+def test_rewrite_select_distinct_uses_true_provenance() -> None:
+    rewritten = ProvenanceSQLRewriter().rewrite("SELECT DISTINCT a FROM ra_r")
+    sql = _normalize(rewritten.sql)
+
+    assert rewritten.output_columns == ("a",)
+    assert "'true'" in sql
+    assert "GROUP BY" in sql
+    assert "string_agg" not in sql
+
+
+def test_inner_join_without_on_is_rejected() -> None:
+    import pytest
+
+    rewriter = ProvenanceSQLRewriter()
+    with pytest.raises(SQLRewriteError, match="CROSS JOIN"):
+        rewriter.rewrite("SELECT r.a, s.b FROM ra_r AS r JOIN ra_s AS s")

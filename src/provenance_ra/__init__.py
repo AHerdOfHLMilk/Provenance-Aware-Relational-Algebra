@@ -1,6 +1,8 @@
 """Public package exports for the provenance-aware relational algebra project."""
 
 from .algebra import (
+    CrossProduct,
+    Deduplication,
     Join,
     Projection,
     RelationRef,
@@ -42,6 +44,8 @@ from .semiring import NaturalSemiring, PositiveBooleanSemiring
 from .sql_rewriter import ProvenanceSQLRewriter, RewrittenQuery, SQLRewriteError
 
 __all__ = [
+    "CrossProduct",
+    "Deduplication",
     "Evaluator",
     "Join",
     "NaturalSemiring",
