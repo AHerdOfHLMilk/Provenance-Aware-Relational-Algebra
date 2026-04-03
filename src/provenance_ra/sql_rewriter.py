@@ -77,7 +77,10 @@ class ProvenanceSQLRewriter:
         from_sql, provenance_sources = self._render_from_and_joins(expression)
 
         if is_distinct:
-            # Deduplication: every output tuple gets annotation one (= true).
+            # Deduplication maps every output tuple to semiring.one (the constant 'true').
+            # Any provenance formula accumulated from earlier pipeline stages (joins,
+            # cross products, projections) is intentionally discarded — the output
+            # tuple is simply marked as present, which is the correct set semantics.
             provenance_sql = f"'true' AS {self._identifier_sql(self.prov_column)}"
         else:
             provenance_sql = self._aggregate_or_sql(self._build_and_expression(provenance_sources))

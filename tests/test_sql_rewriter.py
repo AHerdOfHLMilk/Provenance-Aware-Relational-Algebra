@@ -137,3 +137,26 @@ def test_inner_join_without_on_is_rejected() -> None:
     rewriter = ProvenanceSQLRewriter()
     with pytest.raises(SQLRewriteError, match="CROSS JOIN"):
         rewriter.rewrite("SELECT r.a, s.b FROM ra_r AS r JOIN ra_s AS s")
+
+
+def test_rewrite_cross_join_produces_exact_prov_formula() -> None:
+    rewritten = ProvenanceSQLRewriter().rewrite(
+        "SELECT r.a, s.b FROM ra_r AS r CROSS JOIN ra_s AS s"
+    )
+    sql = _normalize(rewritten.sql)
+
+    assert "string_agg(DISTINCT ('(' || r._prov || ' AND ' || s._prov || ')'), ' OR ') AS _prov" in sql
+
+
+def test_rewrite_select_distinct_over_cross_join_subquery() -> None:
+    query = (
+        "SELECT DISTINCT sub.a "
+        "FROM (SELECT r.a, s.b FROM ra_r AS r CROSS JOIN ra_s AS s) AS sub"
+    )
+    rewritten = ProvenanceSQLRewriter().rewrite(query)
+    sql = _normalize(rewritten.sql)
+
+    assert rewritten.output_columns == ("a",)
+    assert "'true'" in sql
+    assert "GROUP BY sub.a" in sql
+    assert "CROSS JOIN ra_s AS s" in sql

@@ -297,3 +297,94 @@ def test_deduplication_after_union_all_collapses_to_one() -> None:
     )
 
     assert result.annotations == {(1,): 1, (2,): 1}
+
+
+# ---------------------------------------------------------------------------
+# Additional cross product edge case tests
+# ---------------------------------------------------------------------------
+
+
+def test_cross_product_with_overlapping_schemas_raises_error() -> None:
+    import pytest
+
+    semiring = NaturalSemiring()
+    catalog = {
+        "R": Relation.from_tuples(("a", "b"), [(1, 2)], semiring, name="R"),
+    }
+
+    with pytest.raises(ValueError, match="disjoint schemas"):
+        Evaluator(semiring, catalog).evaluate(CrossProduct(table("R"), table("R")))
+
+
+def test_cross_product_with_empty_left_relation_produces_empty_result() -> None:
+    semiring = NaturalSemiring()
+    catalog = {
+        "R": Relation.from_tuples(("a",), [], semiring, name="R"),
+        "S": Relation.from_tuples(("b",), [(10,), (20,)], semiring, name="S"),
+    }
+
+    result = Evaluator(semiring, catalog).evaluate(CrossProduct(table("R"), table("S")))
+
+    assert result.schema == ("a", "b")
+    assert result.annotations == {}
+
+
+def test_cross_product_with_empty_right_relation_produces_empty_result() -> None:
+    semiring = NaturalSemiring()
+    catalog = {
+        "R": Relation.from_tuples(("a",), [(1,), (2,)], semiring, name="R"),
+        "S": Relation.from_tuples(("b",), [], semiring, name="S"),
+    }
+
+    result = Evaluator(semiring, catalog).evaluate(CrossProduct(table("R"), table("S")))
+
+    assert result.schema == ("a", "b")
+    assert result.annotations == {}
+
+
+def test_selection_after_cross_product() -> None:
+    semiring = NaturalSemiring()
+    catalog = {
+        "R": Relation.from_tuples(("a",), [(1,), (2,)], semiring, name="R"),
+        "S": Relation.from_tuples(("b",), [(10,), (20,)], semiring, name="S"),
+    }
+
+    result = Evaluator(semiring, catalog).evaluate(
+        Selection(CrossProduct(table("R"), table("S")), equals("a", 1))
+    )
+
+    assert result.schema == ("a", "b")
+    assert result.annotations == {(1, 10): 1, (1, 20): 1}
+
+
+# ---------------------------------------------------------------------------
+# Additional deduplication edge case tests
+# ---------------------------------------------------------------------------
+
+
+def test_deduplication_is_idempotent() -> None:
+    semiring = NaturalSemiring()
+    catalog = {
+        "R": Relation.from_tuples(("a",), [(1,), (1,), (2,)], semiring, name="R"),
+    }
+
+    once = Evaluator(semiring, catalog).evaluate(Deduplication(table("R")))
+    twice = Evaluator(semiring, catalog).evaluate(Deduplication(Deduplication(table("R"))))
+
+    assert once.annotations == twice.annotations
+
+
+def test_deduplication_of_cross_product() -> None:
+    semiring = NaturalSemiring()
+    catalog = {
+        # Both inputs have duplicate rows so cross product produces multiplicity 4
+        "R": Relation.from_tuples(("a",), [(1,), (1,)], semiring, name="R"),
+        "S": Relation.from_tuples(("b",), [(10,), (10,)], semiring, name="S"),
+    }
+
+    result = Evaluator(semiring, catalog).evaluate(
+        Deduplication(CrossProduct(table("R"), table("S")))
+    )
+
+    # Cross product yields (1, 10) with multiplicity 4; dedup collapses to semiring.one
+    assert result.annotations == {(1, 10): semiring.one}

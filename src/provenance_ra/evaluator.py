@@ -137,9 +137,21 @@ class Evaluator:
         left_relation = self.evaluate(cross_product.left)
         right_relation = self.evaluate(cross_product.right)
 
+        overlap = set(left_relation.schema) & set(right_relation.schema)
+        if overlap:
+            raise ValueError(
+                f"Cross product requires disjoint schemas, but both inputs share "
+                f"attribute(s) {sorted(overlap)!r}. Rename conflicting columns before "
+                f"computing the cross product."
+            )
+
         result_schema = left_relation.schema + right_relation.schema
         result = Relation(schema=result_schema, name="cross_product_result")
 
+        # Every (left_tuple, right_tuple) pair is unique by construction — the same
+        # combined tuple can only appear twice if the same value pair appears in both
+        # inputs, in which case semiring.mul accumulates the annotation correctly via
+        # add_row's semiring.add logic.
         for left_tuple, _left_named_row, left_annotation in left_relation.iter_annotated_rows():
             for right_tuple, _right_named_row, right_annotation in right_relation.iter_annotated_rows():
                 combined_annotation = self.semiring.mul(left_annotation, right_annotation)
