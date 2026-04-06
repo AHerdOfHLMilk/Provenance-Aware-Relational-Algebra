@@ -40,9 +40,9 @@ class ProbabilityAnalysis:
 def _sympy_to_positive_boolean_formula(expression: Any) -> PositiveBooleanFormula:
     """Convert a positive SymPy Boolean expression into the internal DNF formula type."""
 
-    if expression == BooleanTrue():
+    if expression in (True, 1) or expression == BooleanTrue():
         return PositiveBooleanFormula.one()
-    if expression == BooleanFalse():
+    if expression in (False, 0) or expression == BooleanFalse():
         return PositiveBooleanFormula.zero()
     if isinstance(expression, Symbol):
         return PositiveBooleanFormula.variable(str(expression))

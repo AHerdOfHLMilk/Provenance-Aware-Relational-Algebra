@@ -23,6 +23,11 @@ def test_evaluate_probability_text_computes_exact_probability() -> None:
     assert round(probability, 6) == 0.684
 
 
+def test_evaluate_probability_text_accepts_simplified_boolean_constants() -> None:
+    assert evaluate_probability_text("1", {}) == 1.0
+    assert evaluate_probability_text("0", {}) == 0.0
+
+
 def test_collect_row_event_variables_discovers_events_across_rows() -> None:
     events = collect_row_event_variables(
         [
