@@ -139,14 +139,16 @@ class PositiveBooleanFormula:
         if not variables:
             return 1.0 if self.terms else 0.0
 
+        for variable in variables:
+            if not 0.0 <= event_probabilities[variable] <= 1.0:
+                raise ValueError("Event probabilities must lie in [0, 1].")
+
         total_probability = 0.0
         for truth_values in product((False, True), repeat=len(variables)):
             assignment = dict(zip(variables, truth_values))
             world_probability = 1.0
             for variable, is_true in assignment.items():
                 event_probability = event_probabilities[variable]
-                if not 0.0 <= event_probability <= 1.0:
-                    raise ValueError("Event probabilities must lie in [0, 1].")
                 world_probability *= event_probability if is_true else 1.0 - event_probability
 
             if self.evaluate(assignment):

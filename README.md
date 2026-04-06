@@ -12,7 +12,9 @@ The supported query subset is intentionally small:
 - selection
 - projection
 - inner equijoin
+- cross product (`CROSS JOIN`)
 - bag union (`UNION ALL`)
+- deduplication (`SELECT DISTINCT`)
 
 This is the architecture your team should treat as the main deliverable.
 
@@ -251,13 +253,14 @@ The middleware currently supports:
 - `SELECT <columns> FROM <table>`
 - `WHERE`
 - inner `JOIN ... ON ...`
+- `CROSS JOIN`
 - `UNION ALL`
+- `SELECT DISTINCT`
 - subqueries in `FROM` / `JOIN` when aliased
 
 The middleware currently rejects:
 
 - `SELECT *`
-- `DISTINCT`
 - user-defined `GROUP BY`
 - `HAVING`
 - `ORDER BY`
@@ -331,6 +334,48 @@ That is why projection rewrite always introduces grouping over projected columns
 `UNION ALL` preserves bag semantics.
 
 When the same output tuple appears from multiple branches, the middleware groups them and merges provenance with `OR`.
+
+### Cross product
+
+`CROSS JOIN` pairs every tuple from the left relation with every tuple from the right relation.
+
+Provenance is combined with `AND`, identical to equijoin — there is just no `ON` filter.
+
+Example:
+
+```sql
+SELECT r.a, s.b
+FROM ra_r AS r
+CROSS JOIN ra_s AS s
+```
+
+produces lineage terms of the form:
+
+```text
+(r._prov AND s._prov)
+```
+
+for every pair. Multiple pairs producing the same `(a, b)` are merged with `OR`.
+
+### Deduplication
+
+`SELECT DISTINCT` maps every output tuple to the semiring one (`true`), collapsing all provenance.
+
+Example:
+
+```sql
+SELECT DISTINCT a FROM ra_r
+```
+
+becomes:
+
+```sql
+SELECT a, 'true' AS _prov
+FROM ra_r
+GROUP BY a
+```
+
+This reflects the theoretical result that deduplication discards annotation structure — a tuple either exists in the set or it does not.
 
 ## 8. PostgreSQL Table Instrumentation
 
@@ -694,13 +739,13 @@ RUN_POSTGRES_INTEGRATION=1 pytest tests/test_postgres_probabilistic_integration.
 
 | Layer | Goal | Main files | What it proves |
 | --- | --- | --- | --- |
-| Rewrite unit tests | Validate SQL rewriting and scope enforcement | [`tests/test_sql_rewriter.py`](tests/test_sql_rewriter.py) | Selection, projection, join, and `UNION ALL` rewrite rules are correct; unsupported features fail clearly. |
+| Rewrite unit tests | Validate SQL rewriting and scope enforcement | [`tests/test_sql_rewriter.py`](tests/test_sql_rewriter.py) | Selection, projection, join, `CROSS JOIN`, `SELECT DISTINCT`, and `UNION ALL` rewrite rules are correct; unsupported features fail clearly. |
 | Lineage unit tests | Validate provenance parsing and simplification | [`tests/test_lineage.py`](tests/test_lineage.py) | Boolean formulas are parsed, simplified, and analyzed consistently. |
 | Probability unit tests | Validate exact probabilistic semantics | [`tests/test_probability.py`](tests/test_probability.py) | Tuple-independent probability evaluation is mathematically correct on hand-worked examples. |
 | Middleware component tests | Validate orchestration logic without PostgreSQL | [`tests/test_middleware_probability.py`](tests/test_middleware_probability.py) | Rewrite, result annotation, event lookup behavior, and failure paths work even when the database is mocked. |
 | Benchmark tests | Validate benchmark harness stability | [`tests/test_pg_benchmark.py`](tests/test_pg_benchmark.py) | Benchmark workloads and result formatting stay stable for the report pipeline. |
 | Live PostgreSQL integration tests | Validate real execution on PostgreSQL | [`tests/test_postgres_probabilistic_integration.py`](tests/test_postgres_probabilistic_integration.py) | End-to-end provenance and probability behavior matches expectations on the actual backend. |
-| Legacy evaluator tests | Preserve the semiring reference implementation | [`tests/test_evaluator.py`](tests/test_evaluator.py) | The older in-memory evaluator remains useful as a semantic reference and teaching tool. |
+| Legacy evaluator tests | Preserve the semiring reference implementation | [`tests/test_evaluator.py`](tests/test_evaluator.py) | The older in-memory evaluator remains useful as a semantic reference and teaching tool, including cross product and deduplication semantics. |
 
 ### Edge Cases Covered
 
@@ -764,7 +809,9 @@ Recommended correctness queries:
 - simple projection with duplicate collapse
 - filtered selection with unchanged lineage
 - join with multiple derivation paths
+- cross product with AND provenance on every pair
 - `UNION ALL` with duplicate output tuples
+- `SELECT DISTINCT` mapping all tuples to `'true'`
 - self-join with aliases
 - projection containing `NULL`
 
@@ -1010,6 +1057,6 @@ psql -d provenance_ra -f sql/sample_data.sql
 
 A clean way to describe the project in the paper is:
 
-“We implemented a provenance-aware middleware for PostgreSQL that rewrites a restricted SQL subset into provenance-carrying SQL under bag semantics, executes the rewritten query on PostgreSQL, and simplifies the resulting Boolean lineage formulas in Python.”
+“We implemented a provenance-aware middleware for PostgreSQL that rewrites a restricted SQL subset — covering selection, projection, equijoin, cross product, bag union, and deduplication — into provenance-carrying SQL under bag semantics, executes the rewritten query on PostgreSQL, and simplifies the resulting Boolean lineage formulas in Python.”
 
 That sentence matches the actual codebase.
