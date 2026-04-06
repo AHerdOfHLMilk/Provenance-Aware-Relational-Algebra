@@ -212,3 +212,43 @@ def test_postgres_executor_raises_on_conflicting_event_names(postgres_connection
             cursor.execute("DROP TABLE IF EXISTS ra_conflict_left")
             cursor.execute("DROP TABLE IF EXISTS ra_conflict_right")
         postgres_connection.commit()
+
+
+def test_run_probabilistic_query_union_all_merges_provenance(postgres_connection) -> None:
+    del postgres_connection
+    middleware = ProvenanceMiddleware.from_env()
+    # ra_r contributes r1, r2 (both a=1, b=2); ra_r_extra contributes u1 (a=1, b=2)
+    # After UNION ALL, tuple (1, 2) is derived from r1 OR r2 OR u1
+    result = middleware.run_probabilistic_query(
+        "SELECT a, b FROM ra_r UNION ALL SELECT a, b FROM ra_r_extra"
+    )
+
+    keyed_rows = {(row["a"], row["b"]): row for row in result.rows}
+
+    # (1, 2) is derived from r1 (p=0.4), r2 (p=0.6), u1 (p=0.3)
+    # P(r1 OR r2 OR u1) = 1 - (1-0.4)*(1-0.6)*(1-0.3) = 1 - 0.6*0.4*0.7 = 0.832
+    assert round(keyed_rows[(1, 2)]["_prob"], 6) == 0.832
+    # (2, 3) is derived only from r3 (p=0.7)
+    assert round(keyed_rows[(2, 3)]["_prob"], 6) == 0.7
+    # (4, 5) is derived only from u2 (p=0.2)
+    assert round(keyed_rows[(4, 5)]["_prob"], 6) == 0.2
+
+
+def test_run_provenance_query_union_all_produces_prov_column(postgres_connection) -> None:
+    del postgres_connection
+    middleware = ProvenanceMiddleware.from_env()
+    result = middleware.run_provenance_query(
+        "SELECT a, b FROM ra_r UNION ALL SELECT a, b FROM ra_r_extra",
+        simplify=False,
+    )
+
+    # Every output row must carry a non-null _prov value
+    assert all(row.get("_prov") is not None for row in result.rows)
+
+    keyed_rows = {(row["a"], row["b"]): row for row in result.rows}
+
+    # (4, 5) is derived solely from u2, so its provenance is exactly "u2"
+    assert keyed_rows[(4, 5)]["_prov"] == "u2"
+    # (1, 2) is derived from multiple tuples, so its provenance must contain OR
+    assert "OR" in keyed_rows[(1, 2)]["_prov"] or "|" in keyed_rows[(1, 2)]["_prov"]
+
