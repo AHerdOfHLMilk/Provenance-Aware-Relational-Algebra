@@ -1,0 +1,511 @@
+\documentclass{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepackage{float}
+\usepackage[section]{placeins}
+\usepackage{hyperref}
+
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue,
+}
+
+\lstdefinestyle{sqlstyle}{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    columns=fullflexible,
+    keepspaces=true,
+    frame=single,
+    showstringspaces=false
+}
+
+\lstdefinestyle{textstyle}{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    columns=fullflexible,
+    keepspaces=true,
+    frame=single,
+    showstringspaces=false
+}
+
+\title{A Provenance-Aware SQL Rewriting Middleware for PostgreSQL under Bag Semantics}
+
+\author{LIM KAI XIANG SEAN \and TAN HONG LIANG \and TIAN DEMING \and TIONG JJYI}
+\institute{National University of Singapore}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This project presents a provenance-aware middleware for a restricted SQL fragment on top of PostgreSQL. Instead of implementing a new database engine, the system rewrites user queries so that output tuples carry Boolean lineage in a reserved \texttt{\_prov} column, delegates execution to PostgreSQL, and then optionally simplifies the returned formulas in Python. The core scope targets selection, projection, inner equijoin, and bag union through \texttt{UNION ALL}; the final implementation also includes tested extensions for \texttt{CROSS JOIN} and deduplication through \texttt{SELECT DISTINCT}. The middleware further supports tuple-independent probabilistic databases by resolving event probabilities from instrumented base tables and computing exact output tuple probabilities. Evaluation combines a layered validation framework, including a full 61-test suite and live PostgreSQL integration tests, with a benchmark that separates rewrite, database execution, provenance simplification, and probability-evaluation costs. The main result is that SQL rewriting itself is inexpensive, while Python-side symbolic post-processing dominates the overall overhead, especially for join-heavy probabilistic workloads.
+\end{abstract}
+
+\section{Introduction}
+
+Data provenance explains why a query result appears. In relational settings, provenance can be represented as an expression over base tuple events: if a result tuple is derived by joining tuple \texttt{r1} from relation \texttt{R} with tuple \texttt{s1} from relation \texttt{S}, then its lineage is \texttt{r1 AND s1}. If the same visible tuple can be derived in multiple ways, the explanation becomes a disjunction such as \texttt{(r1 AND s1) OR (r2 AND s1)}. Provenance is therefore closely tied to relational algebra, duplicate handling, and the semantics of query evaluation.
+
+The challenge in this project is to make provenance tracking mathematically sound while remaining implementable within the scope of a course project. Building a full provenance-aware DBMS would be unnecessarily heavy. Instead, this work adopts a middleware architecture: Python parses and rewrites a restricted SQL query, PostgreSQL executes the rewritten query, and Python performs post-processing on the returned lineage. This approach keeps the implementation small enough to finish in limited time while still grounding the system in formal provenance semantics.
+
+The project is motivated by two goals. The first is semantic clarity: the system should reflect provenance semiring ideas directly, so that joins correspond to conjunction, projection collapse corresponds to disjunction, and bag union corresponds to alternative derivations. The second is empirical evaluation: the project should not stop at theory, but should quantify the runtime cost of provenance tracking and probabilistic evaluation relative to plain SQL execution.
+
+The original assignment scope targeted selection, projection, join, and union. The final system keeps that core subset and extends it with \texttt{CROSS JOIN} and deduplication (\texttt{SELECT DISTINCT}) as tested additions. The resulting contributions are:
+
+\begin{itemize}
+\item a provenance-aware SQL rewriting middleware for PostgreSQL under bag semantics
+\item a tuple-independent probabilistic extension based on Boolean lineage
+\item a layered correctness and integration test framework
+\item a reproducible benchmark pipeline for provenance-only and probabilistic workloads
+\end{itemize}
+
+The main novelty of the project is therefore not a new provenance theory or a new probabilistic inference algorithm, but a working provenance-aware middleware prototype that turns provenance-semirings ideas into executable PostgreSQL rewrites, extends the core assignment with tested operators, performs exact tuple-independent probability evaluation over returned lineage, and empirically separates rewrite, database, simplification, and probability costs. This framing also defines the main limit of the work: it demonstrates and measures a provenance architecture grounded in established theory rather than proposing a new formal provenance semantics.
+
+\section{Background}
+
+The theoretical basis of the project is the provenance semiring framework~\cite{green2007provenance}. Under this view, a relation does not map tuples only to ``present'' or ``absent.'' Instead, each tuple is associated with an annotation drawn from a semiring, and relational operators transform those annotations through semiring addition and multiplication.
+
+For positive Boolean provenance, the interpretation is particularly intuitive:
+
+\begin{itemize}
+\item join corresponds to logical \texttt{AND}
+\item projection merge corresponds to logical \texttt{OR}
+\item bag union corresponds to logical \texttt{OR}
+\item filtering removes non-qualifying derivations
+\end{itemize}
+
+This perspective is useful because it unifies symbolic lineage, bag semantics, and probabilistic databases in one framework. In the repository, the older in-memory evaluator makes this explicit by calling semiring operations directly over annotated relations. The main middleware implementation uses the same semantics, but compiles them into SQL rewrite rules.
+
+Bag semantics are important in this project because duplicate tuples are not discarded by default. Under projection, multiple input tuples may collapse into the same visible output tuple, and provenance must therefore preserve all alternative derivations rather than only a set-membership view. In this middleware, positive Boolean formulas record those alternative derivations explicitly, but they do not carry a separate multiplicity coefficient in the stronger sense of a fully symbolic bag semiring. Instead, duplicate-sensitive behavior is represented through the presence of multiple derivation paths that are merged with \texttt{OR} after projection or \texttt{UNION ALL} regrouping~\cite{buneman2001why,green2007provenance}.
+
+The probabilistic extension follows the tuple-independent model used in probabilistic database research~\cite{dalvi2004efficient,vandenbroeck2017survey}. Each instrumented base tuple stores:
+
+\begin{itemize}
+\item an event variable in \texttt{\_prov}
+\item an optional probability in \texttt{probability}
+\end{itemize}
+
+After a rewritten query returns lineage formulas, Python interprets each formula as a positive Boolean expression and computes the exact output tuple probability. This exact evaluation strategy is well suited to correctness-oriented experiments and small to medium formulas, while intentionally leaving large-scale probabilistic inference to more specialized systems.
+
+\section{Related Work}
+
+The project is connected to three main strands of prior work: data provenance, annotation-aware relational processing, and probabilistic databases.
+
+Early work by Buneman, Khanna, and Tan formalized why-provenance and where-provenance, establishing that database answers can carry meaningful explanations derived from source tuples~\cite{buneman2001why}. That work clarified the provenance problem conceptually, but later research sought a more algebraic and general foundation. Green, Karvounarakis, and Tannen introduced provenance semirings, showing that one annotation framework can capture several relational semantics, including bags, lineage, and uncertainty~\cite{green2007provenance}. Their work is the direct formal basis of the present system.
+
+Annotation-aware database systems explored how provenance-like information can be propagated through relational processing. Bhagwat et al.\ presented an annotation management system for relational databases~\cite{bhagwat2004annotation}, while ORCHESTRA emphasized provenance and trust in collaborative data sharing~\cite{green2009orchestra,green2007facilitating}. These systems support the design decision taken here: provenance can be layered over existing database infrastructure rather than requiring a new database kernel.
+
+On the probabilistic side, Dalvi and Suciu studied efficient query evaluation on probabilistic databases and established important complexity boundaries~\cite{dalvi2004efficient}. More recent surveys, such as Van den Broeck and Suciu~\cite{vandenbroeck2017survey}, summarize modern approaches including weighted model counting, lifted inference, and query compilation. Compared with those systems, the present work intentionally adopts a simpler route: exact probability evaluation over explicit Boolean lineage. That choice is less scalable than advanced probabilistic inference methods, but it yields an implementation whose semantics, validation, and performance costs can be explained directly in a final-project setting.
+
+The chosen technique is therefore justified by scope and clarity. A SQL-rewriting middleware is much easier to prototype than a custom DBMS. Boolean lineage preserves derivation structure more faithfully than simple numeric multiplicities. Keeping simplification and probability evaluation in Python, rather than embedding them deeply into PostgreSQL, also makes the semantics easier to inspect and defend in the paper.
+
+\section{Methodology}
+
+\subsection{System Architecture}
+
+The middleware implements the pipeline shown in Fig.~\ref{fig:architecture}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.75cm,
+    stage/.style={
+        draw,
+        rounded corners,
+        align=center,
+        minimum width=2.0cm,
+        minimum height=0.85cm,
+        fill=gray!10,
+        font=\footnotesize
+    },
+    >={Latex[length=2mm]}
+]
+\node[stage] (input) {Input\\SQL};
+\node[stage, right=of input] (parse) {sqlglot\\parse / rewrite};
+\node[stage, right=of parse] (pg) {PostgreSQL\\execution};
+\node[stage, below=of pg] (simplify) {Lineage\\simplification};
+\node[stage, left=of simplify] (prob) {Exact probability\\evaluation};
+\node[stage, left=of prob] (result) {Result\\rows};
+
+\draw[->, thick] (input) -- (parse);
+\draw[->, thick] (parse) -- (pg);
+\draw[->, thick] (pg) -- (simplify);
+\draw[->, thick] (simplify) -- (prob);
+\draw[->, thick] (prob) -- (result);
+\end{tikzpicture}
+\caption{Middleware architecture from input SQL to provenance and probability results.}
+\label{fig:architecture}
+\end{figure}
+
+The main modules are:
+
+\begin{itemize}
+\item \texttt{sql\_rewriter.py}: parses and rewrites the supported SQL fragment
+\item \texttt{middleware.py}: orchestrates rewrite, execution, simplification, and probabilistic evaluation
+\item \texttt{postgres.py}: handles PostgreSQL connectivity and event-probability lookup
+\item \texttt{lineage.py}: parses, simplifies, and summarizes Boolean lineage
+\item \texttt{probability.py}: converts lineage text into formulas and computes exact tuple probabilities
+\end{itemize}
+
+This architecture keeps PostgreSQL responsible for the relational workload while using Python for provenance-specific logic.
+
+\subsection{Instrumented Base Tables}
+
+Each tracked base table contains a tuple identifier, a provenance variable, and optionally a tuple probability. A representative schema is:
+
+\begin{lstlisting}[style=sqlstyle,language=SQL]
+CREATE TABLE ra_r (
+    tuple_id TEXT PRIMARY KEY,
+    _prov TEXT NOT NULL UNIQUE,
+    a INTEGER NOT NULL,
+    b INTEGER NOT NULL,
+    probability DOUBLE PRECISION
+);
+\end{lstlisting}
+
+The \texttt{\_prov} value stores the atomic event variable, such as \texttt{r1} or \texttt{s3}. This variable is reused in returned lineage formulas and in probabilistic lookup.
+
+\subsection{Rewrite Rules}
+
+The middleware encodes semiring semantics as SQL rewrite rules.
+
+\textbf{Base table scans:}
+\begin{itemize}
+\item expose the existing \texttt{\_prov} column
+\end{itemize}
+
+\textbf{Selection:}
+\begin{itemize}
+\item preserve \texttt{\_prov}
+\item apply filtering in the \texttt{WHERE} clause
+\end{itemize}
+
+\textbf{Projection:}
+\begin{itemize}
+\item group by the visible projected columns
+\item merge alternative derivations using \texttt{string\_agg(DISTINCT ..., ' OR ')}
+\end{itemize}
+
+\textbf{Inner join:}
+\begin{itemize}
+\item combine left and right provenance with \texttt{AND}
+\end{itemize}
+
+\textbf{Bag union (\texttt{UNION ALL}):}
+\begin{itemize}
+\item combine both branches
+\item regroup by visible output columns
+\item merge provenance with \texttt{OR}
+\end{itemize}
+
+\textbf{Extended operators:}
+\begin{itemize}
+\item \texttt{CROSS JOIN} combines provenance by \texttt{AND} over all left-right pairs
+\item \texttt{SELECT DISTINCT} implements deduplication by mapping each surviving output tuple to semiring one, represented as the constant Boolean annotation \texttt{true}
+\end{itemize}
+
+The \texttt{SELECT DISTINCT} rule is a deliberate semantic choice rather than an accidental loss of information. After deduplication, the middleware reports that the tuple exists in the result and therefore assigns semiring one, but it no longer attempts to preserve every derivation that led to that surviving tuple. This yields an existence-style provenance interpretation for deduplicated outputs, not a full derivation-preserving explanation after duplicate elimination.
+
+For example, the user query
+
+\begin{lstlisting}[style=sqlstyle,language=SQL]
+SELECT r.a, s.c
+FROM ra_r AS r
+JOIN ra_s AS s ON r.b = s.b
+\end{lstlisting}
+
+is rewritten into a grouped SQL query whose provenance terms take the form
+
+\begin{lstlisting}[style=textstyle]
+('(' || r._prov || ' AND ' || s._prov || ')')
+\end{lstlisting}
+
+and are then merged with \texttt{OR} if multiple join pairs produce the same visible tuple.
+
+Table~\ref{tab:worked-example} shows the same idea end to end on the sample dataset used by the integration tests.
+
+\begin{table}[t]
+\centering
+\caption{Compact end-to-end worked example}
+\label{tab:worked-example}
+\small
+\begin{tabular}{p{0.17\linewidth} p{0.74\linewidth}}
+\toprule
+Component & Value \\
+\midrule
+\texttt{ra\_r} rows & \texttt{(r1, a=1, b=2, p=0.40)}, \texttt{(r2, a=1, b=2, p=0.60)} \\
+\texttt{ra\_s} rows & \texttt{(s1, b=2, c=10, p=0.90)}, \texttt{(s2, b=2, c=10, p=0.80)} \\
+User query & \texttt{SELECT r.a, s.c FROM ra\_r AS r JOIN ra\_s AS s ON r.b = s.b} \\
+Visible tuple & \texttt{(1, 10)} \\
+Merged provenance & \texttt{(r1 AND s1) OR (r1 AND s2) OR (r2 AND s1) OR (r2 AND s2)} \\
+Simplified provenance & \texttt{(r1 OR r2) AND (s1 OR s2)} \\
+Final probability & \texttt{(1-(1-0.4)(1-0.6)) (1-(1-0.9)(1-0.8)) = 0.7448} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+This example illustrates how bag-style alternative derivations are first materialized as multiple join witnesses and then simplified into a compact Boolean factorization. The same simplified lineage is subsequently evaluated under tuple independence to obtain the exact output probability for the visible tuple.
+
+\subsection{Probabilistic Evaluation}
+
+The probabilistic path performs the following steps:
+
+\begin{enumerate}
+\item rewrite the user query so PostgreSQL returns \texttt{\_prov}
+\item execute the rewritten query
+\item optionally simplify the resulting lineage
+\item extract all event variables referenced in the result
+\item fetch any missing event probabilities from PostgreSQL
+\item compute exact tuple probabilities from the final Boolean lineage
+\end{enumerate}
+
+This evaluation assumes tuple independence. For example, if a result tuple has lineage
+
+\begin{lstlisting}[style=textstyle]
+(r1 AND s1) OR (r2 AND s1)
+\end{lstlisting}
+
+and the base tuple probabilities are $P(r1)=0.4$, $P(r2)=0.6$, and $P(s1)=0.9$, then the exact result probability is $0.684$.
+
+\subsection{Validation Strategy}
+
+Validation was built into the implementation process and follows four layers.
+
+\textbf{Unit tests validate:}
+\begin{itemize}
+\item rewrite correctness
+\item lineage parsing and simplification
+\item exact probability evaluation
+\item the in-memory semiring reference evaluator
+\end{itemize}
+
+\textbf{Middleware component tests validate:}
+\begin{itemize}
+\item probabilistic orchestration with a fake executor
+\item event discovery and annotation behavior
+\item failure paths for missing metadata
+\end{itemize}
+
+\textbf{Live PostgreSQL integration tests validate:}
+\begin{itemize}
+\item end-to-end provenance execution
+\item end-to-end probabilistic execution
+\item aliased scalar projections
+\item self-joins
+\item \texttt{NULL} projection/grouping behavior
+\item missing or conflicting probability metadata
+\end{itemize}
+
+At the time of local verification, the complete suite passed with 61 tests when live PostgreSQL integration was enabled.
+
+\section{Performance Evaluation}
+
+\subsection{Experimental Setup}
+
+Performance evaluation uses the PostgreSQL-backed benchmark harness in \texttt{pg\_benchmark.py}. The benchmark compares grouped plain SQL baselines against provenance-aware execution and, in probabilistic mode, against the full lineage-plus-probability pipeline.
+
+The recorded benchmark configuration used for the final artifacts was:
+
+\begin{itemize}
+\item label: \texttt{final\_submission}
+\item rows per base relation: 5000
+\item trials per workload: 5
+\item schema: \texttt{public}
+\item separate provenance-only and probabilistic runs
+\end{itemize}
+
+The benchmark evaluates three workloads:
+
+\begin{itemize}
+\item \texttt{selection\_projection}
+\item \texttt{join\_projection}
+\item \texttt{union\_pipeline}
+\end{itemize}
+
+These workloads were chosen to stress distinct parts of the supported operator fragment. \texttt{selection\_projection} isolates light rewrite overhead together with projection collapse, \texttt{join\_projection} stresses derivation growth and symbolic simplification under many-to-many joins, and \texttt{union\_pipeline} stresses accumulation of alternative derivations across \texttt{UNION ALL}.
+
+\subsection{Metrics}
+
+For provenance mode, the benchmark records:
+
+\begin{itemize}
+\item \texttt{plain\_sql\_ms}
+\item \texttt{rewrite\_ms}
+\item \texttt{provenance\_sql\_ms}
+\item \texttt{simplify\_ms}
+\item \texttt{end\_to\_end\_ms}
+\item \texttt{overhead\_x}
+\item \texttt{result\_rows}
+\item \texttt{avg\_prov\_chars}, \texttt{max\_prov\_chars}
+\item \texttt{avg\_event\_vars}, \texttt{max\_event\_vars}
+\end{itemize}
+
+For probabilistic mode, it additionally records:
+
+\begin{itemize}
+\item \texttt{probability\_lookup\_ms}
+\item \texttt{probability\_eval\_ms}
+\item \texttt{probabilistic\_end\_to\_end\_ms}
+\item \texttt{probabilistic\_overhead\_x}
+\item \texttt{avg\_probability}, \texttt{min\_probability}, \texttt{max\_probability}
+\end{itemize}
+
+These metrics allow the system cost to be separated into parser/rewrite cost, database cost, symbolic simplification cost, and probabilistic inference cost.
+
+\subsection{Correctness Evidence}
+
+Performance results are supported by correctness evidence from:
+
+\begin{itemize}
+\item the passing 61-test validation suite
+\item live PostgreSQL integration tests
+\item worked examples on the sample dataset
+\end{itemize}
+
+For the sample query
+
+\begin{lstlisting}[style=sqlstyle,language=SQL]
+SELECT r.a, s.c
+FROM ra_r AS r
+JOIN ra_s AS s ON r.b = s.b
+\end{lstlisting}
+
+the output tuple \texttt{(1, 10)} has lineage equivalent to \texttt{(r1 OR r2) AND (s1 OR s2)} and exact probability $0.7448$, matching both the integration tests and the live demo output.
+
+\subsection{Provenance-Only Results}
+
+The recorded provenance benchmark results are shown in Table~\ref{tab:prov-results}.
+
+\begin{table}[t]
+\centering
+\caption{Recorded provenance-only benchmark results}
+\label{tab:prov-results}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+workload & plain\_sql\_ms & rewrite\_ms & provenance\_sql\_ms & simplify\_ms & end\_to\_end\_ms & overhead\_x & result\_rows & avg\_prov\_chars & avg\_event\_vars \\
+\midrule
+selection\_projection & 0.441 & 2.445 & 0.852 & 37.53 & 37.151 & 84.152 & 84 & 84.000 & 10.0 \\
+join\_projection & 31.357 & 0.343 & 102.151 & 8358.54 & 8380.904 & 267.275 & 10000 & 181.572 & 11.0 \\
+union\_pipeline & 6.449 & 0.754 & 7.252 & 260.35 & 280.805 & 43.541 & 584 & 83.817 & 10.0 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Three observations are immediate.
+
+First, rewrite cost is small. Across all three workloads, \texttt{rewrite\_ms} stays below $3$ ms, with the largest recorded value only $2.445$ ms.
+
+Second, PostgreSQL execution of the rewritten query is slower than the grouped plain SQL baseline, especially for joins, but SQL execution is not the dominant overhead. For \texttt{join\_projection}, rewritten SQL takes $102.151$ ms, whereas Python-side simplification reaches $8358.54$ ms, or about $8.36$ s.
+
+Third, lineage complexity tracks performance. The \texttt{join\_projection} workload returns 10000 rows with average simplified provenance length $181.572$ characters and average event-variable count $11$, which aligns with the most expensive simplification behavior.
+
+\subsection{Probabilistic Results}
+
+The recorded probabilistic benchmark results are shown in Table~\ref{tab:prob-results}.
+
+\begin{table}[t]
+\centering
+\caption{Recorded probabilistic benchmark results}
+\label{tab:prob-results}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+workload & plain\_sql\_ms & probability\_lookup\_ms & probability\_eval\_ms & probabilistic\_end\_to\_end\_ms & probabilistic\_overhead\_x & avg\_probability & min\_probability & max\_probability \\
+\midrule
+selection\_projection & 0.342 & 10.903 & 150.481 & 190.060 & 555.650 & 0.999727 & 0.998785 & 0.999994 \\
+join\_projection & 30.904 & 101.484 & 67977.812 & 78895.435 & 2552.925 & 0.493343 & 0.099879 & 0.889995 \\
+union\_pipeline & 9.758 & 59.104 & 1157.121 & 1488.578 & 152.549 & 0.999345 & 0.996281 & 0.999994 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+These results show that exact probability evaluation is by far the dominant cost in probabilistic mode. In the \texttt{join\_projection} workload, \texttt{probability\_eval\_ms} reaches $67977.812$ ms, far exceeding both SQL execution time and lineage simplification time. This is consistent with the known difficulty of exact evaluation over larger Boolean formulas.
+
+Figure~\ref{fig:benchmark-stages} visualizes the same contrast. The plot combines the common SQL/provenance stages with the probabilistic evaluation stage so that the dominant bottlenecks can be compared in one view. The SQL-side stages remain in the millisecond range, while Python-side symbolic processing dominates: simplification reaches about $8.36$ s on the join-heavy provenance workload, and exact probability evaluation reaches about $67.98$ s on the corresponding probabilistic workload.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    bar width=5pt,
+    width=\linewidth,
+    height=5.4cm,
+    ymode=log,
+    log basis y={10},
+    ymin=0.1,
+    ylabel={Milliseconds},
+    symbolic x coords={selection,join,union},
+    xtick=data,
+    xticklabels={selection\\projection,join\\projection,union\\pipeline},
+    x tick label style={font=\scriptsize,align=center},
+    y tick label style={font=\scriptsize},
+    ytick={0.1,1,10,100,1000,10000,100000},
+    yticklabels={0.1,1,10,100,$10^3$,$10^4$,$10^5$},
+    legend style={font=\scriptsize, at={(0.5,1.18)}, anchor=south, legend columns=2, draw=none},
+    enlarge x limits=0.18,
+    axis y line*=left,
+    axis x line*=bottom,
+    minor y tick num=0,
+]
+\addplot coordinates {(selection,0.441) (join,31.357) (union,6.449)};
+\addplot coordinates {(selection,0.852) (join,102.151) (union,7.252)};
+\addplot coordinates {(selection,37.53) (join,8358.54) (union,260.35)};
+\addplot coordinates {(selection,150.481) (join,67977.812) (union,1157.121)};
+\legend{\texttt{plain\_sql\_ms},\texttt{provenance\_sql\_ms},\texttt{simplify\_ms},\texttt{probability\_eval\_ms}}
+\end{axis}
+\end{tikzpicture}
+\caption{Benchmark stage costs by workload on a log-scale y-axis, using recorded values from the final benchmark artifacts.}
+\label{fig:benchmark-stages}
+\end{figure}
+
+\subsection{Analysis}
+
+The experimental results support two main conclusions.
+
+First, the middleware architecture is practical as a provenance-carrying prototype. SQL parsing and rewriting are cheap, and PostgreSQL correctly handles the data-centric part of execution.
+
+Second, the main scalability bottleneck is Python-side symbolic post-processing. Simplification already dominates runtime in provenance-only mode for the largest join workload, and exact probabilistic evaluation makes this even more pronounced in probabilistic mode. The central empirical result is therefore specific and defensible: SQL rewriting is cheap, PostgreSQL execution remains secondary, and symbolic post-processing is the practical scalability limit of the present prototype.
+
+\subsection{Threats to Validity}
+
+The evaluation has several limits:
+
+\begin{itemize}
+\item the benchmark datasets are synthetic rather than domain-specific real workloads
+\item probabilistic evaluation is exact and therefore exponential in the worst case
+\item provenance is stored as text rather than as a custom PostgreSQL type or compact internal symbolic representation
+\item the supported SQL fragment is intentionally restricted
+\end{itemize}
+
+These limits do not invalidate the conclusions, but they bound the scope of the claims and are consistent with the paper's deliberate prototype framing.
+
+\section{Conclusion}
+
+This project demonstrates that provenance-aware query processing can be implemented as a compact middleware on top of PostgreSQL. The final system rewrites supported SQL queries into provenance-carrying SQL, executes them on PostgreSQL, simplifies returned Boolean lineage in Python, and optionally computes exact tuple probabilities under tuple-independent semantics.
+
+The implementation is supported by a broad validation suite and reproducible benchmark artifacts. The measurements show that SQL rewriting itself is inexpensive, whereas Python-side lineage simplification and exact probability evaluation dominate runtime once lineage expressions grow, especially for join-heavy workloads. The resulting contribution is a defensible provenance-aware middleware prototype with tested operator extensions, exact probabilistic execution, and a quantitative decomposition of where overhead arises.
+
+Future work includes broader SQL support, more scalable symbolic representation, approximate or lifted probabilistic inference, and tighter integration of provenance handling with the database backend. These directions would extend the present prototype beyond its intentionally bounded scope rather than revise the paper's core claim.
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}
