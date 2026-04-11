@@ -1,4 +1,4 @@
-\documentclass{llncs}
+\documentclass[runningheads]{llncs}
 
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -44,9 +44,13 @@
 }
 
 \title{A Provenance-Aware SQL Rewriting Middleware for PostgreSQL under Bag Semantics}
+%
+\titlerunning{A Provenance-Aware SQL Rewriting Middleware for PostgreSQL}
 
-\author{LIM KAI XIANG SEAN \and TAN HONG LIANG \and TIAN DEMING \and TIONG JJYI}
-\institute{National University of Singapore}
+\author{Lim Kai Xiang Sean \and Tan Hong Liang \and Tian Deming \and Tiong Jjyi}
+\authorrunning{Sean et al.}
+\institute{School of Computing, National University of Singapore, 13 Computing Drive, Singapore 117417\\
+\email{\{lim\_kai\_xiang\_sean, hongliang, tiandeming, e0985944\}@u.nus.edu}}
 
 \begin{document}
 
@@ -54,6 +58,8 @@
 
 \begin{abstract}
 This project presents a provenance-aware middleware for a restricted SQL fragment on top of PostgreSQL. Instead of implementing a new database engine, the system rewrites user queries so that output tuples carry Boolean lineage in a reserved \texttt{\_prov} column, delegates execution to PostgreSQL, and then optionally simplifies the returned formulas in Python. The core scope targets selection, projection, inner equijoin, and bag union through \texttt{UNION ALL}; the final implementation also includes tested extensions for \texttt{CROSS JOIN} and deduplication through \texttt{SELECT DISTINCT}. The middleware further supports tuple-independent probabilistic databases by resolving event probabilities from instrumented base tables and computing exact output tuple probabilities. Evaluation combines a layered validation framework, including a full 61-test suite and live PostgreSQL integration tests, with a benchmark that separates rewrite, database execution, provenance simplification, and probability-evaluation costs. The main result is that SQL rewriting itself is inexpensive, while Python-side symbolic post-processing dominates the overall overhead, especially for join-heavy probabilistic workloads.
+
+\keywords{Data provenance \and Probabilistic databases \and SQL rewriting \and PostgreSQL}
 \end{abstract}
 
 \section{Introduction}
@@ -88,7 +94,7 @@ For positive Boolean provenance, the interpretation is particularly intuitive:
 \item filtering removes non-qualifying derivations
 \end{itemize}
 
-This perspective is useful because it unifies symbolic lineage, bag semantics, and probabilistic databases in one framework. In the repository, the older in-memory evaluator makes this explicit by calling semiring operations directly over annotated relations. The main middleware implementation uses the same semantics, but compiles them into SQL rewrite rules.
+This perspective is useful because it unifies symbolic lineage, bag semantics, and probabilistic databases in one framework. A reference in-memory evaluator in the repository makes this explicit by calling semiring operations directly over annotated in-memory relations; it serves as a semantic baseline for validating the main system. The middleware implementation encodes the same semiring semantics via SQL rewrite rules and is the primary system evaluated in this paper.
 
 Bag semantics are important in this project because duplicate tuples are not discarded by default. Under projection, multiple input tuples may collapse into the same visible output tuple, and provenance must therefore preserve all alternative derivations rather than only a set-membership view. In this middleware, positive Boolean formulas record those alternative derivations explicitly, but they do not carry a separate multiplicity coefficient in the stronger sense of a fully symbolic bag semiring. Instead, duplicate-sensitive behavior is represented through the presence of multiple derivation paths that are merged with \texttt{OR} after projection or \texttt{UNION ALL} regrouping~\cite{buneman2001why,green2007provenance}.
 
@@ -119,7 +125,7 @@ The chosen technique is therefore justified by scope and clarity. A SQL-rewritin
 
 The middleware implements the pipeline shown in Fig.~\ref{fig:architecture}.
 
-\begin{figure}[H]
+\begin{figure}[t]
 \centering
 \begin{tikzpicture}[
     node distance=0.55cm and 0.75cm,
@@ -503,7 +509,7 @@ This project demonstrates that provenance-aware query processing can be implemen
 
 The implementation is supported by a broad validation suite and reproducible benchmark artifacts. The measurements show that SQL rewriting itself is inexpensive, whereas Python-side lineage simplification and exact probability evaluation dominate runtime once lineage expressions grow, especially for join-heavy workloads. The resulting contribution is a defensible provenance-aware middleware prototype with tested operator extensions, exact probabilistic execution, and a quantitative decomposition of where overhead arises.
 
-Future work includes broader SQL support, more scalable symbolic representation, approximate or lifted probabilistic inference, and tighter integration of provenance handling with the database backend. These directions would extend the present prototype beyond its intentionally bounded scope rather than revise the paper's core claim.
+Future work includes aggregation support (which requires extending the semiring framework to handle GROUP BY and aggregate functions), broader SQL support, more scalable symbolic representation, approximate or lifted probabilistic inference, and tighter integration of provenance handling with the database backend. These directions would extend the present prototype beyond its intentionally bounded scope rather than revise the paper's core claim.
 
 \bibliographystyle{splncs04}
 \bibliography{references}
